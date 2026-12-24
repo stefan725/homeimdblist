@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home IMDb List",
+        "description": "Enter your OMDb API key to enable movie search. Get a free key at omdbapi.com/apikey.aspx.",
+        "data": {
+          "api_key": "OMDb API key"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid OMDb API key",
+      "cannot_connect": "Could not connect to OMDb",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "Home IMDb List is already configured"
+    }
+  }
+}
