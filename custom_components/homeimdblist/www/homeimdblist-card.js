@@ -21,7 +21,7 @@ class HomeIMDbListCard extends HTMLElement {
       '.title{display:flex;align-items:center;gap:10px;font-size:23px;font-weight:700;margin:0 0 20px}' +
       '.title svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}' +
       '.tabs{display:flex;gap:8px;margin-bottom:16px}' +
-      '.tab{flex:1;padding:12px 10px;border-radius:11px;border:1px solid var(--divider-color);background:transparent;color:var(--secondary-text-color);cursor:pointer;font:inherit;font-weight:600}' +
+      '.tab{flex:1;padding:12px 4px;font-size:13px;border-radius:11px;border:1px solid var(--divider-color);background:transparent;color:var(--secondary-text-color);cursor:pointer;font:inherit;font-weight:600}' +
       '.tab.selected{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}' +
       '.searchbox{box-sizing:border-box;width:100%;border:1px solid var(--divider-color);border-radius:11px;padding:14px 16px;background:var(--secondary-background-color,var(--card-background-color));color:var(--primary-text-color);font:inherit;font-size:16px;outline:none}' +
       '.searchbox:focus{border-color:var(--primary-color)}' +
@@ -46,7 +46,7 @@ class HomeIMDbListCard extends HTMLElement {
       '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="15" rx="2"/><path d="M3 6l4-4m2 4l4-4m2 4l4-4"/></svg>' +
       'Movies to Watch</div>' +
       '<div class="tabs"><button class="tab selected" data-tab="search">Search</button>' +
-      '<button class="tab" data-tab="saved">Watchlist (0)</button></div>' +
+      '<button class="tab" data-tab="saved">Watchlist (0)</button><button class="tab" data-tab="watched">Watched (0)</button></div>' +
       '<div class="searchwrap"><input class="searchbox" type="search" placeholder="Search for movies..." aria-label="Search movie titles" autocomplete="off"></div>' +
       '<div class="results" aria-live="polite"></div></ha-card>';
     this.shadowRoot.addEventListener('input', (event) => {
@@ -139,7 +139,7 @@ class HomeIMDbListCard extends HTMLElement {
     if (tab) {
       this._tab = tab.dataset.tab;
       this._ratings.clear();
-      if (this._tab === 'saved') await this._loadSaved();
+      if (this._tab !== 'search') await this._loadSaved();
       this._render();
       return;
     }
@@ -167,12 +167,13 @@ class HomeIMDbListCard extends HTMLElement {
         this._busy.delete(id);
         this._renderResults();
       }
-    } else if (action.dataset.action === 'toggle') {
+    } else if (['toggle','watched','saved'].includes(action.dataset.action)) {
       this._busy.add(id);
       this._renderResults();
       try {
         const response = await this._hass.callWS({
-          type: 'homeimdblist/toggle', imdb_id: id
+          type: action.dataset.action === 'toggle' ? 'homeimdblist/toggle' : 'homeimdblist/status', imdb_id: id,
+          ...(action.dataset.action === 'toggle' ? {} : {status: action.dataset.action})
         });
         this._items = response.items || [];
         this._error = '';
@@ -191,10 +192,12 @@ class HomeIMDbListCard extends HTMLElement {
     tabs.forEach((button) => {
       button.classList.toggle('selected', button.dataset.tab === this._tab);
       if (button.dataset.tab === 'saved') {
-        button.textContent = 'Watchlist (' + this._items.length + ')';
+        button.textContent = 'Watchlist (' + this._items.filter(m=>m.status !== 'watched').length + ')';
+      } else if (button.dataset.tab === 'watched') {
+        button.textContent = 'Watched (' + this._items.filter(m=>m.status === 'watched').length + ')';
       }
     });
-    this.shadowRoot.querySelector('.searchwrap').hidden = this._tab === 'saved';
+    this.shadowRoot.querySelector('.searchwrap').hidden = this._tab !== 'search';
     this._renderResults();
   }
 
@@ -202,7 +205,7 @@ class HomeIMDbListCard extends HTMLElement {
     if (!this.shadowRoot) return;
     const root = this.shadowRoot.querySelector('.results');
     if (!root) return;
-    const movies = this._tab === 'saved' ? this._items : this._results;
+    const movies = this._tab === 'search' ? this._results : this._items.filter(m => (m.status || 'saved') === this._tab);
     let html = '';
     if (this._error) html += '<div class="status error">' + this._escape(this._error) + '</div>';
     if (this._tab === 'search' && this._query.trim().length < 2) {
@@ -211,16 +214,17 @@ class HomeIMDbListCard extends HTMLElement {
       html += '<div class="status">Searching...</div>';
     } else if (movies.length === 0 && !this._error) {
       html += '<div class="status">' +
-        (this._tab === 'saved' ? 'No movies in your watchlist yet.' : 'No movies found starting with that title.') +
+        (this._tab === 'saved' ? 'No movies in your watchlist yet.' : this._tab === 'watched' ? 'No watched movies yet.' : 'No movies found starting with that title.') +
         '</div>';
-    } else if (!this._loading || this._tab === 'saved') {
-      const saved = new Set(this._items.map((item) => item.imdbID));
+    } else if (!this._loading || this._tab !== 'search') {
+      const saved = new Map(this._items.map(item => [item.imdbID, item.status || 'saved']));
       html += movies.map((movie) => {
         const id = this._escape(movie.imdbID);
         const poster = typeof movie.Poster === 'string' && /^https:\/\//i.test(movie.Poster)
           ? '<img class="poster" alt="" loading="lazy" src="' + this._escape(movie.Poster) + '">'
           : '<div class="no-poster" aria-hidden="true">🎬</div>';
-        const isSaved = saved.has(movie.imdbID);
+        const isSaved = saved.get(movie.imdbID) === 'saved';
+        const watched = saved.get(movie.imdbID) === 'watched';
         const showing = this._ratings.has(movie.imdbID);
         const rating = showing
           ? '★ ' + this._escape(this._ratings.get(movie.imdbID)) + '/10 · Hide rating'
@@ -230,11 +234,11 @@ class HomeIMDbListCard extends HTMLElement {
           '<div class="name">' + this._escape(movie.Title) + '</div>' +
           '<div class="year">' + this._escape(movie.Year) + '</div>' +
           '<button class="rate' + (showing ? ' visible' : '') + '" data-action="rating" data-id="' + id + '"' + busy + '>' +
-          rating + '</button></div>' +
-          '<button class="add' + (isSaved ? ' saved' : '') + '" data-action="toggle" data-id="' + id + '"' + busy +
-          ' aria-label="' + (isSaved ? 'Remove from watchlist' : 'Add to watchlist') + '" title="' +
-          (isSaved ? 'Remove from watchlist' : 'Add to watchlist') + '">' +
-          (isSaved ? '✓' : '+') + '</button></div>';
+          rating + '</button>' + (watched ? '<div class="year">✓ Watched</div>' : '') + '</div>' +
+          (watched
+            ? '<button class="add saved" data-action="saved" data-id="' + id + '"' + busy + ' title="Move back to watchlist" aria-label="Move back to watchlist">↶</button>'
+            : '<button class="add saved" data-action="watched" data-id="' + id + '"' + busy + ' title="Mark as watched" aria-label="Mark as watched">✓</button>' +
+              '<button class="add" data-action="toggle" data-id="' + id + '"' + busy + ' title="' + (isSaved ? 'Remove from watchlist' : 'Add to watchlist') + '" aria-label="' + (isSaved ? 'Remove from watchlist' : 'Add to watchlist') + '">' + (isSaved ? '−' : '+') + '</button>') + '</div>';
       }).join('');
     }
     root.innerHTML = html;
