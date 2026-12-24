@@ -37,7 +37,7 @@ class MovieList:
         data = await self.store.async_load()
         if isinstance(data, dict):
             self.items = [
-                item for item in data.get("items", [])
+                {**item, "status": "watched" if item.get("status") == "watched" else "saved"} for item in data.get("items", [])
                 if isinstance(item, dict) and isinstance(item.get("imdbID"), str)
             ]
 
@@ -101,6 +101,8 @@ class MovieList:
     async def toggle(self, imdb_id: str) -> list[dict[str, str]]:
         """Add/remove a title and persist immediately for all HA devices."""
         async with self.lock:
+            if any(item["imdbID"] == imdb_id and item.get("status") == "watched" for item in self.items):
+                return list(self.items)
             if any(item["imdbID"] == imdb_id for item in self.items):
                 self.items = [
                     item for item in self.items if item["imdbID"] != imdb_id
@@ -108,7 +110,20 @@ class MovieList:
             else:
                 movie = await self.details(imdb_id)
                 movie.pop("imdbRating", None)
+                movie["status"] = "saved"
                 self.items.append(movie)
+            await self.store.async_save({"items": self.items})
+            return list(self.items)
+
+    async def set_status(self, imdb_id: str, status: str) -> list[dict[str, str]]:
+        """Move a movie between lists without deleting its history."""
+        async with self.lock:
+            existing = next((item for item in self.items if item["imdbID"] == imdb_id), None)
+            if existing is None:
+                existing = await self.details(imdb_id)
+                existing.pop("imdbRating", None)
+                self.items.append(existing)
+            existing["status"] = status
             await self.store.async_save({"items": self.items})
             return list(self.items)
 
