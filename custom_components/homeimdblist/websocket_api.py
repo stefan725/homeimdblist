@@ -100,6 +100,7 @@ async def ws_toggle(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         vol.Required("type"): "homeimdblist/status",
         vol.Required("imdb_id"): vol.Match(r"tt[0-9]+$"),
         vol.Required("status"): vol.In(["saved", "watched"]),
+        vol.Optional("preserve_watched", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -109,7 +110,7 @@ async def ws_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         connection.send_error(msg["id"], "not_configured", "Set up Home IMDb List first")
         return
     try:
-        items = await movie_list.set_status(msg["imdb_id"], msg["status"])
+        items = await movie_list.set_status(msg["imdb_id"], msg["status"], msg["preserve_watched"])
     except ValueError as err:
         connection.send_error(msg["id"], "status_failed", str(err))
         return
