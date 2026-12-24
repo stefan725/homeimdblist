@@ -116,8 +116,23 @@ async def ws_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     connection.send_result(msg["id"], {"items": items})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "homeimdblist/trending"})
+@websocket_api.async_response
+async def ws_trending(hass, connection, msg):
+    movie_list = _list(hass)
+    if movie_list is None:
+        connection.send_error(msg["id"], "not_configured", "Set up Home IMDb List first")
+        return
+    try:
+        movies = await movie_list.trending()
+    except ValueError as err:
+        connection.send_error(msg["id"], "trending_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"movies": movies, "items": movie_list.items})
+
+
 @callback
 def register_commands(hass: HomeAssistant) -> None:
     """Register commands once per Home Assistant startup."""
-    for handler in (ws_list, ws_search, ws_rating, ws_toggle, ws_status):
+    for handler in (ws_list, ws_search, ws_rating, ws_toggle, ws_status, ws_trending):
         websocket_api.async_register_command(hass, handler)
