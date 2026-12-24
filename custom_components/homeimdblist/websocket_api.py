@@ -94,9 +94,30 @@ async def ws_toggle(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         return
     connection.send_result(msg["id"], {"items": items})
 
+    
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "homeimdblist/status",
+        vol.Required("imdb_id"): vol.Match(r"tt[0-9]+$"),
+        vol.Required("status"): vol.In(["saved", "watched"]),
+    }
+)
+@websocket_api.async_response
+async def ws_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    movie_list = _list(hass)
+    if movie_list is None:
+        connection.send_error(msg["id"], "not_configured", "Set up Home IMDb List first")
+        return
+    try:
+        items = await movie_list.set_status(msg["imdb_id"], msg["status"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "status_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"items": items})
+
 
 @callback
 def register_commands(hass: HomeAssistant) -> None:
     """Register commands once per Home Assistant startup."""
-    for handler in (ws_list, ws_search, ws_rating, ws_toggle):
+    for handler in (ws_list, ws_search, ws_rating, ws_toggle, ws_status):
         websocket_api.async_register_command(hass, handler)
