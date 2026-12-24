@@ -17,5 +17,19 @@
     "abort": {
       "already_configured": "Home IMDb List is already configured"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Trending movies",
+        "description": "Enter your optional TMDB v3 API key (not the read access token).",
+        "data": {
+          "tmdb_api_key": "TMDB API key"
+        }
+      }
+    },
+    "error": {
+      "tmdb_error": "Could not connect to TMDB or invalid key"
+    }
   }
 }
