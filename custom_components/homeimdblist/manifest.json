@@ -1,0 +1,18 @@
+{
+  "domain": "homeimdblist",
+  "name": "Home IMDb List",
+  "version": "0.1.0",
+  "documentation": "https://github.com/stefan725/homeimdblist",
+  "issue_tracker": "https://github.com/stefan725/homeimdblist/issues",
+  "codeowners": [
+    "@stefan725"
+  ],
+  "config_flow": true,
+  "single_config_entry": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "iot_class": "cloud_polling",
+  "requirements": []
+}
