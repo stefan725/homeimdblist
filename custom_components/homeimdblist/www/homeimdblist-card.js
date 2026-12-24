@@ -256,3 +256,54 @@ if (!window.customCards.some((card) => card.type === 'homeimdblist-card')) {
     description: 'Live movie search and shared watchlist with hidden IMDb ratings.'
   });
 }
+
+class HomeIMDbTrendingCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode:'open'});
+    this.movies=[]; this.items=[]; this.ratings=new Map(); this.busy=false;
+    this.error=''; this.loaded=false;
+    this.shadowRoot.addEventListener('click', e=>this.clickAction(e));
+  }
+  setConfig(config) { this.config=config; this.render(); }
+  set hass(hass) { this._hass=hass; if(!this.loaded){this.loaded=true;this.load();} }
+  connectedCallback(){this.timer=setInterval(()=>{if(this._hass)this.load();},3600000);}
+  disconnectedCallback(){clearInterval(this.timer);}
+  getCardSize(){return 5;}
+  static getStubConfig(){return {};}
+  esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);}
+  async load(){
+    try{const r=await this._hass.callWS({type:'homeimdblist/trending'});this.movies=r.movies;this.items=r.items;this.error='';}
+    catch(e){this.error=e.message||String(e);}
+    this.render();
+  }
+  async clickAction(e){
+    const b=e.target.closest('button');if(!b||this.busy||!this._hass)return;
+    if(b.dataset.action==='refresh'){await this.load();return;}
+    const id=b.dataset.id;if(!/^tt[0-9]+$/.test(id))return;
+    this.busy=true;
+    try{
+      if(b.dataset.action==='rating'){
+        if(this.ratings.has(id))this.ratings.delete(id);
+        else{const r=await this._hass.callWS({type:'homeimdblist/rating',imdb_id:id});this.ratings.set(id,r.rating);}
+      }else{
+        const r=await this._hass.callWS({type:'homeimdblist/status',imdb_id:id,status:'saved'});this.items=r.items;
+      }
+      this.error='';
+    }catch(e){this.error=e.message||String(e);}
+    finally{this.busy=false;this.render();}
+  }
+  render(){
+    const x=v=>this.esc(v);
+    const scroll=this.shadowRoot.querySelector('.strip')?.scrollLeft||0;
+    const cards=this.movies.map(m=>{
+      const id=x(m.imdbID), status=this.items.find(i=>i.imdbID===m.imdbID)?.status;
+      const valid=/^tt[0-9]+$/.test(m.imdbID);
+      return '<article><div class="poster">'+(/^https:\/\/image\.tmdb\.org\//.test(m.Poster)?'<img loading="lazy" alt="" src="'+x(m.Poster)+'">':'')+'<span>#'+x(m.rank)+'</span></div><strong>'+x(m.Title)+'</strong><small>'+x(m.Year)+'</small><button data-action="rating" data-id="'+id+'" '+(valid?'':'disabled')+'>'+ (this.ratings.has(m.imdbID)?'★ '+x(this.ratings.get(m.imdbID))+' / 10':'Show IMDb rating')+'</button><button data-action="save" data-id="'+id+'" '+(!valid||status?'disabled':'')+'>'+ (status==='watched'?'✓ Watched':status?'✓ Watchlist':'+ Watchlist')+'</button></article>';
+    }).join('');
+    this.shadowRoot.innerHTML='<style>ha-card{padding:16px;color:var(--primary-text-color)}header{display:flex;align-items:center;justify-content:space-between;font-size:20px;font-weight:700}.strip{display:flex;gap:12px;overflow-x:auto;padding:14px 0;scroll-snap-type:x proximity}article{flex:0 0 132px;display:flex;flex-direction:column;gap:6px;scroll-snap-align:start}.poster{position:relative;height:198px;background:var(--secondary-background-color);border-radius:10px;overflow:hidden}.poster img{width:100%;height:100%;object-fit:cover}.poster span{position:absolute;top:6px;left:6px;background:#222;color:white;padding:4px 8px;border-radius:6px}strong{min-height:36px;line-height:18px}small{color:var(--secondary-text-color)}button{font:inherit;font-size:12px;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color);border-radius:8px;padding:8px;cursor:pointer}button:disabled{opacity:.65;cursor:default}.error{color:var(--error-color)}footer{font-size:11px;color:var(--secondary-text-color)}a{color:var(--primary-color)}</style><ha-card><header>🔥 Trending Movies Today<button data-action="refresh">↻</button></header>'+(this.error?'<p class="error">'+x(this.error)+'</p>':'')+'<div class="strip">'+(cards||(!this.error?'Loading movies…':''))+'</div><footer>Movie data from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer></ha-card>';
+    this.shadowRoot.querySelector('.strip').scrollLeft=scroll;
+  }
+}
+if(!customElements.get('homeimdblist-trending-card'))customElements.define('homeimdblist-trending-card',HomeIMDbTrendingCard);
+if(!window.customCards.some(c=>c.type==='homeimdblist-trending-card'))window.customCards.push({type:'homeimdblist-trending-card',name:'Trending Movies Today',description:'Daily TMDB trending movies'});
