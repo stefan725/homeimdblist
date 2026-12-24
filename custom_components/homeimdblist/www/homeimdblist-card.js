@@ -71,6 +71,25 @@ class HomeIMDbListCard extends HTMLElement {
     }
   }
 
+  connectedCallback() {
+    this._sync = setInterval(() => { if(this._hass && !this._busy.size) this._refreshItems(); }, 5000);
+    this._changed = () => this._refreshItems();
+    window.addEventListener('homeimdblist-changed', this._changed);
+  }
+  disconnectedCallback() {
+    clearInterval(this._sync);
+    clearTimeout(this._timer);
+    window.removeEventListener('homeimdblist-changed', this._changed);
+  }
+  async _refreshItems() {
+    if(!this._hass || this._busy.size) return;
+    try {
+      const data = await this._hass.callWS({type:'homeimdblist/list'});
+      if(!this._busy.size && JSON.stringify(data.items) !== JSON.stringify(this._items)){
+        this._items=data.items || []; this._render();
+      }
+    } catch (_) {}
+  }
   getCardSize() { return 5; }
 
   getGridOptions() {
@@ -176,6 +195,7 @@ class HomeIMDbListCard extends HTMLElement {
           ...(action.dataset.action === 'toggle' ? {} : {status: action.dataset.action})
         });
         this._items = response.items || [];
+        window.dispatchEvent(new Event('homeimdblist-changed'));
         this._error = '';
       } catch (error) {
         this._error = this._message(error);
@@ -267,8 +287,9 @@ class HomeIMDbTrendingCard extends HTMLElement {
   }
   setConfig(config) { this.config=config; this.render(); }
   set hass(hass) { this._hass=hass; if(!this.loaded){this.loaded=true;this.load();} }
-  connectedCallback(){this.timer=setInterval(()=>{if(this._hass)this.load();},3600000);}
-  disconnectedCallback(){clearInterval(this.timer);}
+  connectedCallback(){this.timer=setInterval(()=>{if(this._hass)this.load();},3600000);this.sync=setInterval(()=>this.refreshItems(),5000);this.changed=()=>this.refreshItems();window.addEventListener('homeimdblist-changed',this.changed);}
+  disconnectedCallback(){clearInterval(this.timer);clearInterval(this.sync);window.removeEventListener('homeimdblist-changed',this.changed);}
+  async refreshItems(){if(!this._hass||this.busy)return;try{const r=await this._hass.callWS({type:'homeimdblist/list'});if(!this.busy&&JSON.stringify(r.items)!==JSON.stringify(this.items)){this.items=r.items;this.render();}}catch(_) {}}
   getCardSize(){return 5;}
   static getStubConfig(){return {};}
   esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);}
@@ -287,7 +308,7 @@ class HomeIMDbTrendingCard extends HTMLElement {
         if(this.ratings.has(id))this.ratings.delete(id);
         else{const r=await this._hass.callWS({type:'homeimdblist/rating',imdb_id:id});this.ratings.set(id,r.rating);}
       }else{
-        const r=await this._hass.callWS({type:'homeimdblist/status',imdb_id:id,status:'saved'});this.items=r.items;
+        const r=await this._hass.callWS({type:'homeimdblist/status',imdb_id:id,status:'saved',preserve_watched:true});this.items=r.items;window.dispatchEvent(new Event('homeimdblist-changed'));
       }
       this.error='';
     }catch(e){this.error=e.message||String(e);}
@@ -301,7 +322,7 @@ class HomeIMDbTrendingCard extends HTMLElement {
       const valid=/^tt[0-9]+$/.test(m.imdbID);
       return '<article><div class="poster">'+(/^https:\/\/image\.tmdb\.org\//.test(m.Poster)?'<img loading="lazy" alt="" src="'+x(m.Poster)+'">':'')+'<span>#'+x(m.rank)+'</span></div><strong>'+x(m.Title)+'</strong><small>'+x(m.Year)+'</small><button data-action="rating" data-id="'+id+'" '+(valid?'':'disabled')+'>'+ (this.ratings.has(m.imdbID)?'★ '+x(this.ratings.get(m.imdbID))+' / 10':'Show IMDb rating')+'</button><button data-action="save" data-id="'+id+'" '+(!valid||status?'disabled':'')+'>'+ (status==='watched'?'✓ Watched':status?'✓ Watchlist':'+ Watchlist')+'</button></article>';
     }).join('');
-    this.shadowRoot.innerHTML='<style>ha-card{padding:16px;color:var(--primary-text-color)}header{display:flex;align-items:center;justify-content:space-between;font-size:20px;font-weight:700}.strip{display:flex;gap:12px;overflow-x:auto;padding:14px 0;scroll-snap-type:x proximity}article{flex:0 0 132px;display:flex;flex-direction:column;gap:6px;scroll-snap-align:start}.poster{position:relative;height:198px;background:var(--secondary-background-color);border-radius:10px;overflow:hidden}.poster img{width:100%;height:100%;object-fit:cover}.poster span{position:absolute;top:6px;left:6px;background:#222;color:white;padding:4px 8px;border-radius:6px}strong{min-height:36px;line-height:18px}small{color:var(--secondary-text-color)}button{font:inherit;font-size:12px;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color);border-radius:8px;padding:8px;cursor:pointer}button:disabled{opacity:.65;cursor:default}.error{color:var(--error-color)}footer{font-size:11px;color:var(--secondary-text-color)}a{color:var(--primary-color)}</style><ha-card><header>🔥 Trending Movies Today<button data-action="refresh">↻</button></header>'+(this.error?'<p class="error">'+x(this.error)+'</p>':'')+'<div class="strip">'+(cards||(!this.error?'Loading movies…':''))+'</div><footer>Movie data from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer></ha-card>';
+    this.shadowRoot.innerHTML='<style>ha-card{padding:16px;color:var(--primary-text-color)}header{display:flex;align-items:center;justify-content:space-between;font-size:20px;font-weight:700}.strip{display:flex;gap:12px;overflow-x:auto;padding:14px 0;scroll-snap-type:x proximity}article{flex:0 0 132px;display:flex;flex-direction:column;gap:6px;scroll-snap-align:start}.poster{position:relative;height:198px;background:var(--secondary-background-color);border-radius:10px;overflow:hidden}.poster img{width:100%;height:100%;object-fit:cover}.poster span{position:absolute;top:6px;left:6px;background:#222;color:white;padding:4px 8px;border-radius:6px}strong{min-height:36px;line-height:18px}small{color:var(--secondary-text-color)}button{font:inherit;font-size:12px;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color);border-radius:8px;padding:8px;cursor:pointer}button:disabled{opacity:.65;cursor:default}.error{color:var(--error-color)}footer{font-size:11px;color:var(--secondary-text-color)}a{color:var(--primary-color)}</style><ha-card><header>🔥 Trending Movies Today<button data-action="refresh">↻</button></header>'+(this.error?'<p class="error">'+x(this.error)+'</p>':'')+'<div class="strip">'+(cards||(!this.error?(this.loaded?'No trending movies available.':'Loading movies…'):''))+'</div><footer>Movie data from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer></ha-card>';
     this.shadowRoot.querySelector('.strip').scrollLeft=scroll;
   }
 }
