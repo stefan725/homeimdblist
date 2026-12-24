@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from datetime import date
 from typing import Any
 
 import aiohttp
@@ -28,6 +29,11 @@ class MovieList:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.api_key = entry.data[CONF_API_KEY]
+        self.entry = entry
+        self.trending_lock = asyncio.Lock()
+        self.trending_cache = []
+        self.trending_day = None
+        self.trending_key = None
         self.store = Store(hass, 1, f"{DOMAIN}_watchlist")
         self.items: list[dict[str, str]] = []
         self.lock = asyncio.Lock()
@@ -57,6 +63,41 @@ class MovieList:
         if not isinstance(result, dict):
             raise ValueError("Invalid OMDb response")
         return result
+
+    async def trending(self):
+        key = self.entry.options.get("tmdb_api_key", "")
+        if not key:
+            raise ValueError("Add a TMDB API key in Home IMDb List integration options.")
+        async with self.trending_lock:
+            today = date.today()
+            if self.trending_day == today and self.trending_key == key:
+                return self.trending_cache
+            session = async_get_clientsession(self.hass)
+            async def get(path):
+                async with session.get(
+                    "https://api.themoviedb.org/3/" + path,
+                    params={"api_key": key, "language": "en-US"},
+                    timeout=aiohttp.ClientTimeout(total=15),
+                ) as response:
+                    response.raise_for_status()
+                    return await response.json()
+            try:
+                data = await get("trending/movie/day")
+                async def convert(movie, rank):
+                    ids = await get(f"movie/{int(movie['id'])}/external_ids")
+                    imdb = ids.get("imdb_id")
+                    poster = movie.get("poster_path")
+                    return {"imdbID": imdb or "", "Title": movie.get("title", ""),
+                            "Year": (movie.get("release_date") or "")[:4],
+                            "Poster": "https://image.tmdb.org/t/p/w342" + poster if poster else "",
+                            "rank": rank}
+                movies = await asyncio.gather(*(convert(m, i+1) for i, m in enumerate(data.get("results", [])[:10])))
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError) as err:
+                raise ValueError("Unable to load TMDB trending movies") from err
+            self.trending_cache = movies
+            self.trending_day = today
+            self.trending_key = key
+            return movies
 
     async def search(self, term: str) -> list[dict[str, str]]:
         """Search and only return films whose titles start with the given text."""
