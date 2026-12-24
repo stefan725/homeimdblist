@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from datetime import date
+from homeassistant.util import dt as dt_util
 from typing import Any
 
 import aiohttp
@@ -69,7 +69,7 @@ class MovieList:
         if not key:
             raise ValueError("Add a TMDB API key in Home IMDb List integration options.")
         async with self.trending_lock:
-            today = date.today()
+            today = dt_util.now().date()
             if self.trending_day == today and self.trending_key == key:
                 return self.trending_cache
             session = async_get_clientsession(self.hass)
@@ -154,18 +154,22 @@ class MovieList:
                 movie["status"] = "saved"
                 self.items.append(movie)
             await self.store.async_save({"items": self.items})
+            self.hass.bus.async_fire("homeimdblist_changed")
             return list(self.items)
 
-    async def set_status(self, imdb_id: str, status: str) -> list[dict[str, str]]:
+    async def set_status(self, imdb_id: str, status: str, preserve_watched: bool = False) -> list[dict[str, str]]:
         """Move a movie between lists without deleting its history."""
         async with self.lock:
             existing = next((item for item in self.items if item["imdbID"] == imdb_id), None)
+            if existing is not None and preserve_watched and existing.get("status") == "watched":
+                return list(self.items)
             if existing is None:
                 existing = await self.details(imdb_id)
                 existing.pop("imdbRating", None)
                 self.items.append(existing)
             existing["status"] = status
             await self.store.async_save({"items": self.items})
+            self.hass.bus.async_fire("homeimdblist_changed")
             return list(self.items)
 
 
