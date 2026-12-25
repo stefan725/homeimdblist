@@ -2,6 +2,6 @@
 
 DOMAIN = "homeimdblist"
 CONF_API_KEY = "api_key"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 STATIC_URL = f"/{DOMAIN}"
 SCRIPT_URL = f"{STATIC_URL}/homeimdblist-card.js"
